@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+#include <ctime>
 #include "MemoryAccess.h"
 #include "AlbumManager.h"
 
@@ -36,6 +37,12 @@ int main(void)
 	// initialize album manager
 	AlbumManager albumManager(dataAccess);
 
+	time_t now = time(0);
+	tm* ltm = localtime(&now);
+	std::cout << "Ilay Or-Chen\n" << ltm->tm_mday << "/" << ltm->tm_mon << "/" << ltm->tm_year << std::endl;
+	std::cout << ltm->tm_hour << ":";
+	std::cout << ltm->tm_min << ":";
+	std::cout << ltm->tm_sec << "\n" << std::endl;
 
 	std::string albumName;
 	std::cout << "Welcome to Gallery!" << std::endl;
