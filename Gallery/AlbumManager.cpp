@@ -305,6 +305,15 @@ void AlbumManager::removeUser()
 		throw MyException("Error: There is no user with id @" + userIdStr + "\n");
 	}
 	const User& user = m_dataAccess.getUser(userId);
+
+	// get the list of albums of the user
+	const std::list<Album> userAlbumsList = m_dataAccess.getAlbumsOfUser(user);
+
+	for (const auto& album : userAlbumsList)
+	{
+		m_dataAccess.deleteAlbum(album.getName(), userId);
+	}
+
 	if (isCurrentAlbumSet() && userId == m_openAlbum.getOwnerId()) {
 		closeAlbum();
 	}
