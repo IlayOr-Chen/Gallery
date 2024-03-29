@@ -189,6 +189,13 @@ void MemoryAccess::deleteUser(const User& user)
 				return;
 			}
 		}
+
+		for (auto iter = m_albums.begin(); iter != m_albums.end(); ++iter) {
+			if (iter->getOwnerId() == user.getId()) {
+				iter = m_albums.erase(iter);
+				return;
+			}
+		}
 	}
 }
 
