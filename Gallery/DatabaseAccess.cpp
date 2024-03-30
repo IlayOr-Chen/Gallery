@@ -1,5 +1,6 @@
 #include "DatabaseAccess.h"
 #include <io.h>
+#include <vector>
 
 bool DatabaseAccess::open()
 {
@@ -109,16 +110,25 @@ void DatabaseAccess::clear()
 
 const std::list<Album> DatabaseAccess::getAlbums()
 {
+	std::list<Album> albums;
+
 	std::string sqlStatement = "SELECT * FROM ALBUMS;";
 
-	sqlite3_exec(_db, sqlStatement.c_str(), callbackGetAlbums, nullptr, nullptr);
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackGetAlbums, &albums, nullptr);
 
-	return this->_albums;
+	return albums;
 }
 
 const std::list<Album> DatabaseAccess::getAlbumsOfUser(const User& user)
 {
-	return std::list<Album>();
+	int i = 0;
+	std::list<Album> albums;
+
+	std::string sqlStatement = "SELECT * FROM ALBUMS WHERE USER_ID = " + std::to_string(user.getId()) + ";";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackGetAlbums, &albums, nullptr);
+
+	return albums;
 }
 
 void DatabaseAccess::createAlbum(const Album& album)
@@ -129,22 +139,30 @@ void DatabaseAccess::createAlbum(const Album& album)
 
 void DatabaseAccess::deleteAlbum(const std::string& albumName, int userId)
 {
-	int albumId = 0;
-	// get the album id:
+	int albumId = 0, i = 0;
+	std::vector<int> picturesId;
+	// get the album id of the album to be deleted:
 	std::string sqlStatement = "SELECT ID FROM ALBUMS WHERE NAME = '" + albumName + "' AND USER_ID = " + std::to_string(userId) + ";";
 
 	sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &albumId, nullptr);
 
-	// get the 
-	std::string sqlStatement = "SELECT ID FROM ALBUMS WHERE NAME = '" + albumName + "' AND USER_ID = " + std::to_string(userId) + ";";
+	// get the id of all the pictures in the album to be deleted:
+	std::string sqlStatement = "SELECT ID FROM PICTURES WHERE ALBUM_ID = " + std::to_string(albumId) + ";";
 
-	sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &albumId, nullptr);
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackPicturesId, &picturesId, nullptr);
 
-	std::string sqlStatement = "DELETE FROM TAGS WHERE NAME = '" + albumName + "' AND USER_ID = " + std::to_string(userId) + ";";
+	for (i = 0; i < picturesId.size(); i++)
+	{
+		std::string sqlStatement = "DELETE FROM TAGS WHERE PICTURE_ID = " + std::to_string(picturesId[i]) + ";";
 
-	sqliteExec(sqlStatement);
+		sqliteExec(sqlStatement);
 
-	std::string sqlStatement = "DELETE FROM ALBUMS WHERE NAME = '" + albumName + "' AND USER_ID = " + std::to_string(userId) + ";";
+		std::string sqlStatement = "DELETE FROM PICTURES WHERE ID = " + std::to_string(picturesId[i]) + ";";
+
+		sqliteExec(sqlStatement);
+	}
+
+	std::string sqlStatement = "DELETE FROM ALBUMS WHERE WHERE ID = " + std::to_string(albumId) + ";";
 
 	sqliteExec(sqlStatement);
 }
@@ -161,7 +179,12 @@ bool DatabaseAccess::doesAlbumExists(const std::string& albumName, int userId)
 
 Album DatabaseAccess::openAlbum(const std::string& albumName)
 {
-	return Album();
+	Album album;
+	std::string sqlStatement = "SELECT * FROM Albums WHERE NAME = '" + albumName + "';";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackOpenAlbum, &album, nullptr);
+
+	return album;
 }
 
 void DatabaseAccess::closeAlbum(Album& pAlbum){}
@@ -177,10 +200,52 @@ void DatabaseAccess::printAlbums()
 
 void DatabaseAccess::addPictureToAlbumByName(const std::string& albumName, const Picture& picture)
 {
+	int albumId = 0;
+
+	// get the id of the album
+	std::string sqlStatement = "SELECT ID FROM ALBUMS WHERE NAME = '" + albumName + "';";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &albumId, nullptr);
+
+	// insert into pictures table the given picture
+	sqlStatement = "INSERT INTO PICTURES (ID, NAME, LOCATION, CREATION_DATE, ALBUM_ID) VALUES (" + std::to_string(picture.getId()) + ", '" + picture.getName() + "', '" + picture.getPath() + "', '" + picture.getCreationDate() + "', " + std::to_string(albumId) + ");";
+
+	sqliteExec(sqlStatement);
+
+	// add the tags of the users in the picture
+	std::set<int> usersTags = picture.getUserTags();
+	for (auto itr = usersTags.begin(); itr != usersTags.end(); ++itr)
+	{
+		// insert into pictures table the given picture
+		sqlStatement = "INSERT INTO TAGS (PICTURE_ID, USER_ID) VALUES (" + std::to_string(picture.getId()) + ", " + std::to_string(*itr) + ");";
+
+		sqliteExec(sqlStatement);
+	}
 }
 
 void DatabaseAccess::removePictureFromAlbumByName(const std::string& albumName, const std::string& pictureName)
 {
+	int albumId = 0, i = 0, pictureId = 0;
+
+	// get the id of the album
+	std::string sqlStatement = "SELECT ID FROM ALBUMS WHERE NAME = '" + albumName + "';";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &albumId, nullptr);
+
+	//get pictureId
+	std::string sqlStatement = "SELECT ID FROM PICTURES WHERE NAME = '" + pictureName + "' AND ALBUM_ID = " + std::to_string(albumId) + ";";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &pictureId, nullptr);
+
+	// remove the tags of the users in the picture
+	sqlStatement = "DELETE FROM TAGS WHERE PICTURE_ID = " + std::to_string(pictureId) + ";";
+
+	sqliteExec(sqlStatement);
+
+	// remove the picture
+	sqlStatement = "DELETE FROM PICTURES WHERE PICTURE_ID = " + std::to_string(pictureId) + ";";
+
+	sqliteExec(sqlStatement);
 }
 
 void DatabaseAccess::tagUserInPicture(const std::string& albumName, const std::string& pictureName, int userId)
@@ -242,6 +307,18 @@ void DatabaseAccess::createUser(User& user)
 
 void DatabaseAccess::deleteUser(const User& user)
 {
+	int i = 0;
+	std::vector<std::string> albumsNames;
+
+	std::string sqlStatement = "SELECT NAME FROM ALBUMS WHERE USER_ID = " + std::to_string(user.getId()) + ";";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackPicturesId, &albumsNames, nullptr);
+
+	for (i = 0; i < albumsNames.size(); i++)
+	{
+		deleteAlbum(albumsNames[i], user.getId());
+	}
+
 	std::string sqlStatement = "DELETE FROM USERS WHERE ID = " + std::to_string(user.getId()) + " AND NAME = '" + user.getName() + "';";
 	sqliteExec(sqlStatement);
 }
@@ -258,22 +335,51 @@ bool DatabaseAccess::doesUserExists(int userId)
 
 int DatabaseAccess::countAlbumsOwnedOfUser(const User& user)
 {
-	return 0;
+	int numOfAlbums;
+
+	std::string sqlStatement = "SELECT COUNT(*) FROM ALBUMS WHERE USER_ID = " + std::to_string(user.getId()) + ";";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackGetCount, &numOfAlbums, nullptr);
+
+	return numOfAlbums;
 }
 
 int DatabaseAccess::countAlbumsTaggedOfUser(const User& user)
 {
-	return 0;
+	int numOfAlbum;
+	std::string sqlStatement = "SELECT COUNT(DISTINCT ALBUM_ID) FROM TAGS INNER JOIN PICTURES ON TAGS.PICTURE_ID = PICTURES.ID WHERE USER_ID = " + std::to_string(user.getId()) + ";";
+
+	int res = sqlite3_exec(_db, sqlStatement.c_str(), callbackGetCount, &numOfAlbum, nullptr);
+	if (res != SQLITE_OK)
+	{
+		std::cerr << "ERROR at countAlbumsTaggedOfUser function" << std::endl;
+		return -1;
+	}
+
+	return numOfAlbum;
 }
 
 int DatabaseAccess::countTagsOfUser(const User& user)
 {
-	return 0;
+	int numOfTags;
+
+	std::string sqlStatement = "SELECT COUNT(*) FROM TAGS WHERE USER_ID = " + std::to_string(user.getId()) + ";";
+
+	sqlite3_exec(_db, sqlStatement.c_str(), callbackGetCount, &numOfTags, nullptr);
+
+	return numOfTags;
 }
 
 float DatabaseAccess::averageTagsPerAlbumOfUser(const User& user)
 {
-	return 0.0f;
+	int numOfAlbumsTaggedOfUser = countAlbumsTaggedOfUser(user), numOfTagsOfUser = countTagsOfUser(user), avg = 0;
+
+	if (numOfAlbumsTaggedOfUser != 0)
+	{
+		avg = numOfTagsOfUser / numOfAlbumsTaggedOfUser;
+	}
+
+	return avg;
 }
 
 User DatabaseAccess::getTopTaggedUser()
@@ -291,6 +397,32 @@ std::list<Picture> DatabaseAccess::getTaggedPicturesOfUser(const User& user)
 	return std::list<Picture>();
 }
 
+
+
+
+int DatabaseAccess::callbackOpenAlbum(void* data, int argc, char** argv, char** azColName)
+{
+	Album* album = static_cast<Album*>(data);
+
+	for (int i = 0; i < argc; i++)
+	{
+		if (std::string(azColName[i]) == "NAME")
+		{
+			album->setName(argv[i]);
+		}
+		else if (std::string(azColName[i]) == "CREATION_DATE")
+		{
+			album->setCreationDate(argv[i]);
+		}
+		else if (std::string(azColName[i]) == "USER_ID")
+		{
+			album->setOwner(atoi(argv[i]));
+		}
+	}
+
+	return 0;
+}
+
 int DatabaseAccess::callbackIsExist(void* data, int argc, char** argv, char** azColName)
 {
 	bool* isExist = static_cast<bool*>(data);
@@ -302,6 +434,23 @@ int DatabaseAccess::callbackIsExist(void* data, int argc, char** argv, char** az
 
 	return 0;
 }
+
+int DatabaseAccess::callbackGetCount(void* data, int argc, char** argv, char** azColName)
+{
+	int* ans = static_cast<int*>(data);
+
+	if (argc == 0)
+	{
+		*ans = 0;
+	}
+	else
+	{
+		*ans = atoi(argv[0]);
+	}
+	
+	return 0;
+}
+
 
 int DatabaseAccess::callbackFirstValue(void* data, int argc, char** argv, char** azColName)
 {
@@ -334,9 +483,11 @@ int DatabaseAccess::callbackPrint(void* data, int argc, char** argv, char** azCo
 
 int DatabaseAccess::callbackGetAlbums(void* data, int argc, char** argv, char** azColName)
 {
+	std::list<Album>* albums = static_cast<std::list<Album>*>(data);
 	Album album;
 
-	for (int i = 0; i < argc; i++) {
+	for (int i = 0; i < argc; i++) 
+	{
 		if (std::string(azColName[i]) == "NAME") 
 		{
 			album.setName(argv[i]);
@@ -349,8 +500,45 @@ int DatabaseAccess::callbackGetAlbums(void* data, int argc, char** argv, char** 
 		{
 			album.setOwner(atoi(argv[i]));
 		}
+	}
 
-		_albums.push_back(album);
+	albums->push_back(album);
+
+	return 0;
+}
+
+int DatabaseAccess::callbackPicturesId(void* data, int argc, char** argv, char** azColName)
+{
+	std::vector<int>* picturesId = static_cast<std::vector<int>*>(data);
+	
+	for (int i = 0; i < argc; i++) 
+	{
+		picturesId->push_back(std::stoi(argv[i]));
+	}
+
+	return 0;
+}
+
+int DatabaseAccess::callbackAlbumsNames(void* data, int argc, char** argv, char** azColName)
+{
+	std::vector<std::string>* albumsNames = static_cast<std::vector<std::string>*>(data);
+	
+	for (int i = 0; i < argc; i++)
+	{
+		albumsNames->push_back(argv[i]);
+	}
+
+	return 0;
+}
+
+int DatabaseAccess::callbackAllIDs(void* data, int argc, char** argv, char** azColName)
+{
+	std::vector<int>* listID = static_cast<std::vector<int>*>(data);
+	int i = 0;
+
+	for (i = 0; i < argc; i++)
+	{
+		listID->push_back(atoi(argv[i]));
 	}
 
 	return 0;
