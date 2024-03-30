@@ -7,6 +7,18 @@
 
 #define DB_FILE_NAME "Gallery.VC.db"
 
+int callbackOpenAlbum(void* data, int argc, char** argv, char** azColName);
+int callbackIsExist(void* data, int argc, char** argv, char** azColName);
+int callbackGetUserName(void* data, int argc, char** argv, char** azColName);
+int callbackAllIDs(void* data, int argc, char** argv, char** azColName);
+int callbackAlbumsNames(void* data, int argc, char** argv, char** azColName);
+int callbackPicturesId(void* data, int argc, char** argv, char** azColName);
+int callbackPictureList(void* data, int argc, char** argv, char** azColName);
+int callbackPicture(void* data, int argc, char** argv, char** azColName);
+int callbackGetAlbums(void* data, int argc, char** argv, char** azColName);
+int callbackPrint(void* data, int argc, char** argv, char** azColName);
+int callbackFirstValue(void* data, int argc, char** argv, char** azColName);
+
 class DatabaseAccess : public IDataAccess
 {
 public:
