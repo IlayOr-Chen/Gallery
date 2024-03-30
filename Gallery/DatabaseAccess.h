@@ -1,14 +1,11 @@
 #include <iostream>
 #include "IDataAccess.h"
-#include "sqlite3.h"
 #include <list>
 #include "Album.h"
 #include "User.h"
+#include "sqlite3.h"
 
 #define DB_FILE_NAME "Gallery.VC.db"
-
-// define the static field to avoid errors
-std::list<Album> DatabaseAccess::_albums;
 
 class DatabaseAccess : public IDataAccess
 {
@@ -57,13 +54,6 @@ public:
 
 private:
 	sqlite3* _db;
-	static std::list<Album> _albums;
-	std::list<User> _users;
 
 	bool sqliteExec(std::string sqlStatement);
-	static int callbackGetAlbums(void* data, int argc, char** argv, char** azColName);
-	static int callbackPrint(void* data, int argc, char** argv, char** azColName);
-	static int callbackFirstValue(void* data, int argc, char** argv, char** azColName);
-	static int DatabaseAccess::callbackIsExist(void* data, int argc, char** argv, char** azColName);
-
 };
