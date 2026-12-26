@@ -1,4 +1,5 @@
 #include "DatabaseAccess.h"
+#include "MyException.h"
 #include <io.h>
 #include <vector>
 
@@ -301,6 +302,16 @@ bool DatabaseAccess::open()
 }
 
 /*
+Destructor - closes the database connection if it is still open
+input: none
+output: none
+*/
+DatabaseAccess::~DatabaseAccess()
+{
+	close();
+}
+
+/*
 This function execute the given sql statement in the database
 input: the sql statement to be executed
 output: true - if its succeeded, false - otherwise.
@@ -313,21 +324,34 @@ bool DatabaseAccess::sqliteExec(std::string sqlStatement)
 	if (res != SQLITE_OK)
 	{
 		std::cout << "ERROR SQLITE: " << errMessage << "\n";
+		sqlite3_free(errMessage);
 		return false;
 	}
 	return true;
 }
 
-// close the database
+/*
+This function closes the database connection
+input: none
+output: none
+*/
 void DatabaseAccess::close()
 {
-	sqlite3_close(_db);
-	_db = nullptr;
+	if (_db != nullptr)
+	{
+		sqlite3_close(_db);
+		_db = nullptr;
+	}
 }
 
-// clear the database
+/*
+This function deletes the database file from disk
+input: none
+output: none
+*/
 void DatabaseAccess::clear()
 {
+	close();
 	remove(DB_FILE_NAME);
 }
  
@@ -408,7 +432,7 @@ void DatabaseAccess::deleteAlbum(const std::string& albumName, int userId)
 	}
 
 	// delete the given album
-	sqlStatement = "DELETE FROM ALBUMS WHERE WHERE ID = " + std::to_string(albumId) + ";";
+	sqlStatement = "DELETE FROM ALBUMS WHERE ID = " + std::to_string(albumId) + ";";
 	sqliteExec(sqlStatement);
 }
 
@@ -428,16 +452,58 @@ bool DatabaseAccess::doesAlbumExists(const std::string& albumName, int userId)
 	return isExist;
 }
 
-// return an album of the given album name
+/*
+This function loads an album, its pictures, and their user tags from the database
+input: the name of the album to open
+output: the loaded Album object
+*/
 Album DatabaseAccess::openAlbum(const std::string& albumName)
 {
 	Album album(-1, "-", "-");
+	int albumId = 0;
 
-	std::string sqlStatement = "SELECT * FROM Albums WHERE NAME = '" + albumName + "';";
+	std::string sqlStatement = "SELECT * FROM ALBUMS WHERE NAME = '" + albumName + "';";
 	int res = sqlite3_exec(_db, sqlStatement.c_str(), callbackOpenAlbum, &album, nullptr);
 	if (res != SQLITE_OK)
 	{
 		std::cerr << "ERROR at openAlbum function" << std::endl;
+		return album;
+	}
+
+	// get the album id in order to load its pictures
+	sqlStatement = "SELECT ID FROM ALBUMS WHERE NAME = '" + albumName + "';";
+	res = sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &albumId, nullptr);
+	if (res != SQLITE_OK)
+	{
+		std::cerr << "ERROR at openAlbum function" << std::endl;
+		return album;
+	}
+
+	// load all pictures belonging to this album
+	std::list<Picture> pictures;
+	sqlStatement = "SELECT * FROM PICTURES WHERE ALBUM_ID = " + std::to_string(albumId) + ";";
+	res = sqlite3_exec(_db, sqlStatement.c_str(), callbackPictureList, &pictures, nullptr);
+	if (res != SQLITE_OK)
+	{
+		std::cerr << "ERROR at openAlbum function" << std::endl;
+		return album;
+	}
+
+	// load all tags for each picture and add the picture to the album
+	for (auto& picture : pictures)
+	{
+		std::vector<int> taggedUsers;
+		sqlStatement = "SELECT USER_ID FROM TAGS WHERE PICTURE_ID = " + std::to_string(picture.getId()) + ";";
+		res = sqlite3_exec(_db, sqlStatement.c_str(), callbackAllIDs, &taggedUsers, nullptr);
+		if (res == SQLITE_OK)
+		{
+			for (int userId : taggedUsers)
+			{
+				picture.tagUser(userId);
+			}
+		}
+
+		album.addPicture(picture);
 	}
 
 	return album;
@@ -460,7 +526,11 @@ void DatabaseAccess::printAlbums()
 	}
 }
 
-// insert the given picture in the given album
+/*
+This function inserts a picture and its tags into the given album
+input: album name and picture object
+output: none
+*/
 void DatabaseAccess::addPictureToAlbumByName(const std::string& albumName, const Picture& picture)
 {
 	int albumId = 0;
@@ -475,17 +545,21 @@ void DatabaseAccess::addPictureToAlbumByName(const std::string& albumName, const
 		return;
 	}
 
-	// insert into pictures table the given picture
-	sqlStatement = "INSERT INTO PICTURES (ID, NAME, LOCATION, CREATION_DATE, ALBUM_ID) VALUES (" + std::to_string(picture.getId()) + ", '" + picture.getName() + "', '" + picture.getPath() + "', '" + picture.getCreationDate() + "', " + std::to_string(albumId) + ");";
+	// insert into pictures table (let SQLite auto-generate the ID)
+	sqlStatement = "INSERT INTO PICTURES (NAME, LOCATION, CREATION_DATE, ALBUM_ID) VALUES ('" + picture.getName() + "', '" + picture.getPath() + "', '" + picture.getCreationDate() + "', " + std::to_string(albumId) + ");";
 
-	sqliteExec(sqlStatement);
+	if (!sqliteExec(sqlStatement))
+	{
+		return;
+	}
+
+	int insertedPictureId = static_cast<int>(sqlite3_last_insert_rowid(_db));
 
 	// add the tags of the users in the picture
 	std::set<int> usersTags = picture.getUserTags();
 	for (auto itr = usersTags.begin(); itr != usersTags.end(); ++itr)
 	{
-		// insert into pictures table the given picture
-		sqlStatement = "INSERT INTO TAGS (PICTURE_ID, USER_ID) VALUES (" + std::to_string(picture.getId()) + ", " + std::to_string(*itr) + ");";
+		sqlStatement = "INSERT INTO TAGS (PICTURE_ID, USER_ID) VALUES (" + std::to_string(insertedPictureId) + ", " + std::to_string(*itr) + ");";
 
 		sqliteExec(sqlStatement);
 	}
@@ -522,7 +596,7 @@ void DatabaseAccess::removePictureFromAlbumByName(const std::string& albumName, 
 	sqliteExec(sqlStatement);
 
 	// remove the picture
-	sqlStatement = "DELETE FROM PICTURES WHERE PICTURE_ID = " + std::to_string(pictureId) + ";";
+	sqlStatement = "DELETE FROM PICTURES WHERE ID = " + std::to_string(pictureId) + ";";
 
 	sqliteExec(sqlStatement);
 }
@@ -593,35 +667,48 @@ User DatabaseAccess::getUser(int userId)
 	return User(userId, userName);
 }
 
-// insert the given user into the database
+/*
+This function inserts a new user into the database and updates its ID
+input: reference to the User object to insert
+output: none
+*/
 void DatabaseAccess::createUser(User& user)
 {
-	int userId = 0;
 	std::string sqlStatement = "INSERT INTO USERS (NAME) VALUES ('" + user.getName() + "');";
-	sqliteExec(sqlStatement);
+	if (sqliteExec(sqlStatement))
+	{
+		user.setId(static_cast<int>(sqlite3_last_insert_rowid(_db)));
+	}
 }
 
-// dekete the given user from the database
+/*
+This function deletes a user, their albums, and all of their tags from the database
+input: the User object to delete
+output: none
+*/
 void DatabaseAccess::deleteUser(const User& user)
 {
-	int i = 0;
 	std::vector<std::string> albumsNames;
 
 	std::string sqlStatement = "SELECT NAME FROM ALBUMS WHERE USER_ID = " + std::to_string(user.getId()) + ";";
 
-	int res = sqlite3_exec(_db, sqlStatement.c_str(), callbackPicturesId, &albumsNames, nullptr);
+	int res = sqlite3_exec(_db, sqlStatement.c_str(), callbackAlbumsNames, &albumsNames, nullptr);
 	if (res != SQLITE_OK)
 	{
 		std::cerr << "ERROR at deleteUser function" << std::endl;
 		return;
 	}
 
-	for (i = 0; i < albumsNames.size(); i++)
+	for (size_t i = 0; i < albumsNames.size(); i++)
 	{
 		deleteAlbum(albumsNames[i], user.getId());
 	}
 
-	sqlStatement = "DELETE FROM USERS WHERE ID = " + std::to_string(user.getId()) + " AND NAME = '" + user.getName() + "';";
+	// remove any remaining tags of this user in other users' pictures
+	sqlStatement = "DELETE FROM TAGS WHERE USER_ID = " + std::to_string(user.getId()) + ";";
+	sqliteExec(sqlStatement);
+
+	sqlStatement = "DELETE FROM USERS WHERE ID = " + std::to_string(user.getId()) + ";";
 	sqliteExec(sqlStatement);
 }
 
@@ -690,26 +777,36 @@ int DatabaseAccess::countTagsOfUser(const User& user)
 	return numOfTags;
 }
 
-// return the average tage per album of the given user
+/*
+This function calculates the average number of tags per album for the given user
+input: the User object
+output: average tags per tagged album as a float
+*/
 float DatabaseAccess::averageTagsPerAlbumOfUser(const User& user)
 {
-	int numOfAlbumsTaggedOfUser = countAlbumsTaggedOfUser(user), numOfTagsOfUser = countTagsOfUser(user), avg = 0;
+	int numOfAlbumsTaggedOfUser = countAlbumsTaggedOfUser(user);
+	int numOfTagsOfUser = countTagsOfUser(user);
+	float avg = 0.0f;
 
 	if (numOfAlbumsTaggedOfUser != 0)
 	{
-		avg = numOfTagsOfUser / numOfAlbumsTaggedOfUser;
+		avg = static_cast<float>(numOfTagsOfUser) / static_cast<float>(numOfAlbumsTaggedOfUser);
 	}
 
-	return float(avg);
+	return avg;
 }
 
-// reutrn the user how tagged the most
+/*
+This function returns the user with the highest number of tags
+input: none
+output: the top tagged User object
+*/
 User DatabaseAccess::getTopTaggedUser()
 {
 	int userId = 0;
 	std::string username;
 
-	// get the id of the user that tagged the most
+	// get the id of the user that was tagged the most
 	std::string sqlStatement = "SELECT USER_ID FROM TAGS GROUP BY USER_ID ORDER BY COUNT(*) DESC LIMIT 1;";
 	int res = sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &userId, nullptr);
 	if (res != SQLITE_OK)
@@ -717,7 +814,12 @@ User DatabaseAccess::getTopTaggedUser()
 		std::cerr << "ERROR at getTopTaggedUser function" << std::endl;
 	}
 
-	// get the name of the user that tagged the most
+	if (userId == 0)
+	{
+		throw MyException("There isn't any tagged user.");
+	}
+
+	// get the name of the user that was tagged the most
 	sqlStatement = "SELECT NAME FROM USERS WHERE ID = " + std::to_string(userId) + ";";
 	res = sqlite3_exec(_db, sqlStatement.c_str(), callbackGetUserName, &username, nullptr);
 	if (res != SQLITE_OK)
@@ -728,21 +830,30 @@ User DatabaseAccess::getTopTaggedUser()
 	return User(userId, username);
 }
 
-// reutrn the picture that tagged the most
+/*
+This function returns the picture with the highest number of tags
+input: none
+output: the top tagged Picture object
+*/
 Picture DatabaseAccess::getTopTaggedPicture()
 {
 	int pictureId = 0;
 	Picture topTaggedPicture(-1, "-", "-", "-");
 
-	// get the id of the user that tagged the most
-	std::string sqlStatement = "SELECT * FROM TAGS GROUP BY PICTURE_ID ORDER BY COUNT(*) DESC LIMIT 1;";
+	// get the id of the picture that was tagged the most
+	std::string sqlStatement = "SELECT PICTURE_ID FROM TAGS GROUP BY PICTURE_ID ORDER BY COUNT(*) DESC LIMIT 1;";
 	int res = sqlite3_exec(_db, sqlStatement.c_str(), callbackFirstValue, &pictureId, nullptr);
 	if (res != SQLITE_OK)
 	{
 		std::cerr << "ERROR at getTopTaggedPicture function" << std::endl;
 	}
 
-	// get the name of the user that tagged the most
+	if (pictureId == 0)
+	{
+		throw MyException("There isn't any tagged picture.");
+	}
+
+	// get the picture details
 	sqlStatement = "SELECT ID, NAME, LOCATION, CREATION_DATE FROM PICTURES WHERE ID = " + std::to_string(pictureId) + ";";
 	res = sqlite3_exec(_db, sqlStatement.c_str(), callbackPicture, &topTaggedPicture, nullptr);
 	if (res != SQLITE_OK)

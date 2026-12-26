@@ -382,8 +382,14 @@ void AlbumManager::picturesTaggedUser()
 
 
 // ******************* Help & exit ******************* 
+/*
+This function closes the data access layer and exits the application
+input: none
+output: none
+*/
 void AlbumManager::exit()
 {
+	m_dataAccess.close();
 	std::exit(EXIT_SUCCESS);
 }
 
