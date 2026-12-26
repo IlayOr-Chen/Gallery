@@ -267,6 +267,12 @@ void AlbumManager::showPicture()
 		throw MyException("Error: Can't open <" + picName + "> since it doesnt exist on disk.\n");
 	}
 
+	WIN32_FILE_ATTRIBUTE_DATA beforeInfo;
+	if (!GetFileAttributesExA(pic.getPath().c_str(), GetFileExInfoStandard, &beforeInfo))
+	{
+		throw MyException("Error: Failed to read picture file metadata (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
 	std::string viewerPath = selectExternalViewer();
 	std::string command = "\"" + viewerPath + "\" \"" + pic.getPath() + "\"";
 	std::vector<char> cmdLine(command.begin(), command.end());
@@ -308,6 +314,116 @@ void AlbumManager::showPicture()
 	SetConsoleCtrlHandler(consoleCtrlHandler, FALSE);
 	CloseHandle(pi.hProcess);
 	CloseHandle(pi.hThread);
+
+	WIN32_FILE_ATTRIBUTE_DATA afterInfo;
+	if (!GetFileAttributesExA(pic.getPath().c_str(), GetFileExInfoStandard, &afterInfo))
+	{
+		throw MyException("Error: Failed to check if picture was modified (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
+	if (CompareFileTime(&beforeInfo.ftLastWriteTime, &afterInfo.ftLastWriteTime) != 0)
+	{
+		std::cout << "Notice: Picture <" << picName << "> was modified by the external program." << std::endl;
+	}
+}
+
+/*
+This function toggles the Read-Only attribute of a picture file using WinAPI and bitwise operations
+input: none
+output: none
+*/
+void AlbumManager::changePicturePermission()
+{
+	refreshOpenAlbum();
+
+	std::string picName = getInputFromConsole("Enter picture name: ");
+	if (!m_openAlbum.doesPictureExists(picName))
+	{
+		throw MyException("Error: There is no picture with name <" + picName + ">.\n");
+	}
+
+	auto pic = m_openAlbum.getPicture(picName);
+	if (!fileExistsOnDisk(pic.getPath()))
+	{
+		throw MyException("Error: Can't change permission of <" + picName + "> since it doesnt exist on disk.\n");
+	}
+
+	DWORD attrs = GetFileAttributesA(pic.getPath().c_str());
+	if (attrs == INVALID_FILE_ATTRIBUTES)
+	{
+		throw MyException("Error: Failed to get file attributes (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
+	bool isReadOnly = (attrs & FILE_ATTRIBUTE_READONLY) != 0;
+	if (isReadOnly)
+	{
+		attrs = attrs & ~FILE_ATTRIBUTE_READONLY;
+	}
+	else
+	{
+		attrs = attrs | FILE_ATTRIBUTE_READONLY;
+	}
+
+	if (!SetFileAttributesA(pic.getPath().c_str(), attrs))
+	{
+		throw MyException("Error: Failed to update file attributes (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
+	std::cout << "Picture <" << picName << "> permission changed to "
+		<< (isReadOnly ? "Read/Write" : "Read-Only") << "." << std::endl;
+}
+
+/*
+This function copies a picture file on disk with a CopyOf_ prefix and adds it to the current album
+input: none
+output: none
+*/
+void AlbumManager::copyPicture()
+{
+	refreshOpenAlbum();
+
+	std::string picName = getInputFromConsole("Enter picture name: ");
+	if (!m_openAlbum.doesPictureExists(picName))
+	{
+		throw MyException("Error: There is no picture with name <" + picName + ">.\n");
+	}
+
+	std::string newPicName = "CopyOf_" + picName;
+	if (m_openAlbum.doesPictureExists(newPicName))
+	{
+		throw MyException("Error: A copied picture with name <" + newPicName + "> already exists in this album.\n");
+	}
+
+	auto pic = m_openAlbum.getPicture(picName);
+	std::string originalPath = pic.getPath();
+	if (!fileExistsOnDisk(originalPath))
+	{
+		throw MyException("Error: Can't copy <" + picName + "> since it doesnt exist on disk.\n");
+	}
+
+	// build the new file path in the same directory with "CopyOf_" prefix
+	size_t lastSlash = originalPath.find_last_of("\\/");
+	std::string copyPath;
+	if (lastSlash != std::string::npos)
+	{
+		copyPath = originalPath.substr(0, lastSlash + 1) + "CopyOf_" + originalPath.substr(lastSlash + 1);
+	}
+	else
+	{
+		copyPath = "CopyOf_" + originalPath;
+	}
+
+	// copy the file on disk first - only update the database if OS copy succeeded
+	if (!CopyFileA(originalPath.c_str(), copyPath.c_str(), TRUE))
+	{
+		throw MyException("Error: Failed to copy picture on disk (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
+	Picture copiedPic(++m_nextPictureId, newPicName);
+	copiedPic.setPath(copyPath);
+	m_dataAccess.addPictureToAlbumByName(m_openAlbum.getName(), copiedPic);
+
+	std::cout << "Picture <" << picName << "> copied successfully as <" << newPicName << ">." << std::endl;
 }
 
 void AlbumManager::tagUserInPicture()
@@ -548,9 +664,11 @@ const std::vector<struct CommandGroup> AlbumManager::m_prompts  = {
 			{ REMOVE_PICTURE , "Remove picture." },
 			{ SHOW_PICTURE   , "Show picture." },
 			{ LIST_PICTURES  , "List pictures." },
-			{ TAG_USER		 , "Tag user." },
-			{ UNTAG_USER	 , "Untag user." },
-			{ LIST_TAGS		 , "List tags." }
+			{ TAG_USER					, "Tag user." },
+			{ UNTAG_USER				, "Untag user." },
+			{ LIST_TAGS					, "List tags." },
+			{ CHANGE_PICTURE_PERMISSION	, "Change picture permission." },
+			{ COPY_PICTURE				, "Copy picture." }
 		}
 	},
 	{
@@ -593,6 +711,8 @@ const std::map<CommandType, AlbumManager::handler_func_t> AlbumManager::m_comman
 	{ TAG_USER, &AlbumManager::tagUserInPicture, },
 	{ UNTAG_USER, &AlbumManager::untagUserInPicture },
 	{ LIST_TAGS, &AlbumManager::listUserTags },
+	{ CHANGE_PICTURE_PERMISSION, &AlbumManager::changePicturePermission },
+	{ COPY_PICTURE, &AlbumManager::copyPicture },
 	{ ADD_USER, &AlbumManager::addUser },
 	{ REMOVE_USER, &AlbumManager::removeUser },
 	{ LIST_OF_USER, &AlbumManager::listUsers },

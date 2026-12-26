@@ -34,6 +34,10 @@ enum CommandType
 	TOP_TAGGED_PICTURE,
 	PICTURES_TAGGED_USER,
 
+	// Extra picture operations (V1.0.3)
+	CHANGE_PICTURE_PERMISSION,
+	COPY_PICTURE,
+
 	EXIT = 99
 };
 
