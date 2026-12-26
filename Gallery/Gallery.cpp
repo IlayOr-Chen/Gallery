@@ -1,4 +1,5 @@
 #include <iostream>
+#include <iomanip>
 #include <string>
 #include <ctime>
 #include "MemoryAccess.h"
@@ -6,6 +7,11 @@
 #include "DatabaseAccess.h"
 
 
+/*
+This function gets a valid numeric command from the user
+input: none
+output: the command number entered by the user
+*/
 int getCommandNumberFromUser()
 {
 	std::string message("\nPlease enter any command(use number): ");
@@ -31,7 +37,7 @@ int getCommandNumberFromUser()
 }
 
 /*
-This function print the system details
+This function prints the system details (developer name, current date and time)
 input: none
 output: none
 */
@@ -41,10 +47,13 @@ void PrintSystemDetails()
 	time_t now = time(0);
 	tm* ltm = localtime(&now);
 
-	std::cout << "Ilay Or-Chen\n" << ltm->tm_mday << "/" << ltm->tm_mon << "/" << ltm->tm_year << std::endl;
-	std::cout << ltm->tm_hour << ":";
-	std::cout << ltm->tm_min << ":";
-	std::cout << ltm->tm_sec << "\n" << std::endl;
+	std::cout << "Ilay Or-Chen\n"
+		<< std::setfill('0') << std::setw(2) << ltm->tm_mday << "/"
+		<< std::setw(2) << (ltm->tm_mon + 1) << "/"
+		<< (ltm->tm_year + 1900) << std::endl;
+	std::cout << std::setw(2) << ltm->tm_hour << ":"
+		<< std::setw(2) << ltm->tm_min << ":"
+		<< std::setw(2) << ltm->tm_sec << std::setfill(' ') << "\n" << std::endl;
 }
 
 int main(void)

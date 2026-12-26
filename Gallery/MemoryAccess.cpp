@@ -179,20 +179,42 @@ void MemoryAccess::createUser(User& user)
 	m_users.push_back(user);
 }
 
+/*
+This function deletes all albums of the given user and untags the user from all pictures
+input: the user whose data should be cleaned
+output: none
+*/
+void MemoryAccess::cleanUserData(const User& user)
+{
+	const std::list<Album>& albumsOfUser = getAlbumsOfUser(user);
+	for (const auto& album : albumsOfUser)
+	{
+		deleteAlbum(album.getName(), user.getId());
+	}
+
+	// untag the user from all pictures
+	for (auto& album : m_albums)
+	{
+		album.untagUserInAlbum(user.getId());
+	}
+}
+
+/*
+This function deletes a user and cleans all of their albums and tags
+input: the user to delete
+output: none
+*/
 void MemoryAccess::deleteUser(const User& user)
 {
-	if (doesUserExists(user.getId())) {
-	
-		for (auto iter = m_users.begin(); iter != m_users.end(); ++iter) {
-			if (*iter == user) {
-				iter = m_users.erase(iter);
-				return;
-			}
-		}
+	if (doesUserExists(user.getId()))
+	{
+		cleanUserData(user);
 
-		for (auto iter = m_albums.begin(); iter != m_albums.end(); ++iter) {
-			if (iter->getOwnerId() == user.getId()) {
-				iter = m_albums.erase(iter);
+		for (auto iter = m_users.begin(); iter != m_users.end(); ++iter)
+		{
+			if (*iter == user)
+			{
+				m_users.erase(iter);
 				return;
 			}
 		}
