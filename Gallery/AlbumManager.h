@@ -38,6 +38,7 @@ private:
 	void showPicture();
 	void changePicturePermission();
 	void copyPicture();
+	void createMosaic();
 
 	// tags related
 	void tagUserInPicture();

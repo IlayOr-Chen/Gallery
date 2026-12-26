@@ -426,6 +426,96 @@ void AlbumManager::copyPicture()
 	std::cout << "Picture <" << picName << "> copied successfully as <" << newPicName << ">." << std::endl;
 }
 
+/*
+This function generates a mosaic version of a picture using mosaic.py via WinAPI
+input: none
+output: none
+*/
+void AlbumManager::createMosaic()
+{
+	refreshOpenAlbum();
+
+	std::string picName = getInputFromConsole("Enter picture name: ");
+	if (!m_openAlbum.doesPictureExists(picName))
+	{
+		throw MyException("Error: There is no picture with name <" + picName + ">.\n");
+	}
+
+	auto pic = m_openAlbum.getPicture(picName);
+	std::string inputPath = pic.getPath();
+	if (!fileExistsOnDisk(inputPath))
+	{
+		throw MyException("Error: Can't create mosaic for <" + picName + "> since it doesnt exist on disk.\n");
+	}
+
+	std::string outputName = getInputFromConsole("Enter output picture name: ");
+	if (m_openAlbum.doesPictureExists(outputName))
+	{
+		throw MyException("Error: Picture with name <" + outputName + "> already exists in this album.\n");
+	}
+
+	std::string tilesDir = getInputFromConsole("Enter tiles folder path: ");
+
+	// locate mosaic.py either in current working directory or under Gallery/
+	std::string scriptPath = "mosaic.py";
+	if (!fileExistsOnDisk(scriptPath))
+	{
+		scriptPath = "Gallery\\mosaic.py";
+	}
+	if (!fileExistsOnDisk(scriptPath))
+	{
+		throw MyException("Error: mosaic.py script was not found.\n");
+	}
+
+	// build output path in the same directory as the original picture
+	size_t lastSlash = inputPath.find_last_of("\\/");
+	std::string directory = (lastSlash != std::string::npos) ? inputPath.substr(0, lastSlash + 1) : "";
+	std::string outputPath = directory + outputName + ".jpg";
+
+	std::string command = "python \"" + scriptPath + "\" \"" + inputPath + "\" \"" + tilesDir + "\" \"" + outputPath + "\"";
+	std::vector<char> cmdLine(command.begin(), command.end());
+	cmdLine.push_back('\0');
+
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	ZeroMemory(&pi, sizeof(pi));
+
+	if (!CreateProcessA(
+		nullptr,
+		cmdLine.data(),
+		nullptr,
+		nullptr,
+		FALSE,
+		0,
+		nullptr,
+		nullptr,
+		&si,
+		&pi))
+	{
+		throw MyException("Error: Failed to run mosaic.py (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
+	WaitForSingleObject(pi.hProcess, INFINITE);
+
+	DWORD exitCode = 1;
+	GetExitCodeProcess(pi.hProcess, &exitCode);
+	CloseHandle(pi.hProcess);
+	CloseHandle(pi.hThread);
+
+	if (exitCode != 0 || !fileExistsOnDisk(outputPath))
+	{
+		throw MyException("Error: Failed to generate mosaic image.\n");
+	}
+
+	Picture mosaicPic(++m_nextPictureId, outputName);
+	mosaicPic.setPath(outputPath);
+	m_dataAccess.addPictureToAlbumByName(m_openAlbum.getName(), mosaicPic);
+
+	std::cout << "Mosaic picture <" << outputName << "> created and added to album [" << m_openAlbum.getName() << "]." << std::endl;
+}
+
 void AlbumManager::tagUserInPicture()
 {
 	refreshOpenAlbum();
@@ -668,7 +758,8 @@ const std::vector<struct CommandGroup> AlbumManager::m_prompts  = {
 			{ UNTAG_USER				, "Untag user." },
 			{ LIST_TAGS					, "List tags." },
 			{ CHANGE_PICTURE_PERMISSION	, "Change picture permission." },
-			{ COPY_PICTURE				, "Copy picture." }
+			{ COPY_PICTURE				, "Copy picture." },
+			{ CREATE_MOSAIC				, "Create mosaic." }
 		}
 	},
 	{
@@ -713,6 +804,7 @@ const std::map<CommandType, AlbumManager::handler_func_t> AlbumManager::m_comman
 	{ LIST_TAGS, &AlbumManager::listUserTags },
 	{ CHANGE_PICTURE_PERMISSION, &AlbumManager::changePicturePermission },
 	{ COPY_PICTURE, &AlbumManager::copyPicture },
+	{ CREATE_MOSAIC, &AlbumManager::createMosaic },
 	{ ADD_USER, &AlbumManager::addUser },
 	{ REMOVE_USER, &AlbumManager::removeUser },
 	{ LIST_OF_USER, &AlbumManager::listUsers },

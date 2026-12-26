@@ -34,9 +34,10 @@ enum CommandType
 	TOP_TAGGED_PICTURE,
 	PICTURES_TAGGED_USER,
 
-	// Extra picture operations (V1.0.3)
+	// Extra picture operations (V1.0.3 & V1.0.4)
 	CHANGE_PICTURE_PERMISSION,
 	COPY_PICTURE,
+	CREATE_MOSAIC,
 
 	EXIT = 99
 };
