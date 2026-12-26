@@ -1,8 +1,32 @@
 ﻿#include "AlbumManager.h"
 #include <iostream>
+#include <windows.h>
 #include "Constants.h"
 #include "MyException.h"
 #include "AlbumNotOpenException.h"
+
+#define PAINT_PATH "mspaint.exe"
+#define IRFANVIEW_64_PATH "C:\\Program Files\\IrfanView\\i_view64.exe"
+#define IRFANVIEW_32_PATH "C:\\Program Files (x86)\\IrfanView\\i_view32.exe"
+
+static HANDLE g_externalProcess = nullptr;
+
+/*
+This function handles CTRL+C console events - kills the external viewer if one is open
+input: the control signal type from Windows
+output: TRUE if the signal was handled, FALSE to fall back to default behavior
+*/
+BOOL WINAPI consoleCtrlHandler(DWORD ctrlType)
+{
+	if (ctrlType == CTRL_C_EVENT && g_externalProcess != nullptr)
+	{
+		TerminateProcess(g_externalProcess, 1);
+		std::cout << "\nExternal program terminated by CTRL+C." << std::endl;
+		return TRUE;
+	}
+
+	return FALSE;
+}
 
 
 AlbumManager::AlbumManager(IDataAccess& dataAccess) :
@@ -189,24 +213,101 @@ void AlbumManager::listPicturesInAlbum()
 	std::cout << std::endl;
 }
 
+/*
+This function asks the user to select an external viewer program for opening a picture
+input: none
+output: the executable path of the chosen program
+*/
+std::string AlbumManager::selectExternalViewer()
+{
+	std::cout << "Choose an external program to open the picture:" << std::endl;
+	std::cout << "1. Microsoft Paint" << std::endl;
+	std::cout << "2. IrfanView" << std::endl;
+
+	std::string choice = getInputFromConsole("Enter choice (1 or 2): ");
+
+	if (choice == "1")
+	{
+		return PAINT_PATH;
+	}
+	else if (choice == "2")
+	{
+		if (fileExistsOnDisk(IRFANVIEW_64_PATH))
+		{
+			return IRFANVIEW_64_PATH;
+		}
+		if (fileExistsOnDisk(IRFANVIEW_32_PATH))
+		{
+			return IRFANVIEW_32_PATH;
+		}
+		throw MyException("Error: IrfanView was not found on this system.\n");
+	}
+
+	throw MyException("Error: Invalid program selection.\n");
+}
+
+/*
+This function opens a picture in an external program using WinAPI and handles CTRL+C
+input: none
+output: none
+*/
 void AlbumManager::showPicture()
 {
 	refreshOpenAlbum();
 
 	std::string picName = getInputFromConsole("Enter picture name: ");
-	if ( !m_openAlbum.doesPictureExists(picName) ) {
+	if (!m_openAlbum.doesPictureExists(picName))
+	{
 		throw MyException("Error: There is no picture with name <" + picName + ">.\n");
 	}
-	
+
 	auto pic = m_openAlbum.getPicture(picName);
-	if ( !fileExistsOnDisk(pic.getPath()) ) {
-		throw MyException("Error: Can't open <" + picName+ "> since it doesnt exist on disk.\n");
+	if (!fileExistsOnDisk(pic.getPath()))
+	{
+		throw MyException("Error: Can't open <" + picName + "> since it doesnt exist on disk.\n");
 	}
 
-	// Bad practice!!!
-	// Can lead to privileges escalation
-	// You will replace it on WinApi Lab(bonus)
-	system(pic.getPath().c_str()); 
+	std::string viewerPath = selectExternalViewer();
+	std::string command = "\"" + viewerPath + "\" \"" + pic.getPath() + "\"";
+	std::vector<char> cmdLine(command.begin(), command.end());
+	cmdLine.push_back('\0');
+
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	ZeroMemory(&pi, sizeof(pi));
+
+	if (!SetConsoleCtrlHandler(consoleCtrlHandler, TRUE))
+	{
+		throw MyException("Error: Failed to register CTRL+C handler.\n");
+	}
+
+	if (!CreateProcessA(
+		nullptr,
+		cmdLine.data(),
+		nullptr,
+		nullptr,
+		FALSE,
+		0,
+		nullptr,
+		nullptr,
+		&si,
+		&pi))
+	{
+		SetConsoleCtrlHandler(consoleCtrlHandler, FALSE);
+		throw MyException("Error: Failed to launch external program (WinAPI error " + std::to_string(GetLastError()) + ").\n");
+	}
+
+	g_externalProcess = pi.hProcess;
+	std::cout << "Picture opened. Press CTRL+C to close the external program..." << std::endl;
+
+	WaitForSingleObject(pi.hProcess, INFINITE);
+
+	g_externalProcess = nullptr;
+	SetConsoleCtrlHandler(consoleCtrlHandler, FALSE);
+	CloseHandle(pi.hProcess);
+	CloseHandle(pi.hThread);
 }
 
 void AlbumManager::tagUserInPicture()

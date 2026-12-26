@@ -54,6 +54,7 @@ private:
 	void exit();
 
 	std::string getInputFromConsole(const std::string& message);
+	std::string selectExternalViewer();
 	bool fileExistsOnDisk(const std::string& filename);
 	void refreshOpenAlbum();
     bool isCurrentAlbumSet() const;
