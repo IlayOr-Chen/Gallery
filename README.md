@@ -1,5 +1,8 @@
 # Gallery
 
+[![Build & Check](https://github.com/IlayOr-Chen/Gallery/actions/workflows/build.yml/badge.svg)](https://github.com/IlayOr-Chen/Gallery/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 ## Overview
 
 Gallery is a Windows desktop application written in C++ for managing users, photo albums, pictures, and user tags with persistent SQLite storage. It uses the Windows API for external image viewer process management, file attribute manipulation, and safe file operations, and integrates Python modules for photo-mosaic generation and an optional Tkinter desktop GUI.
@@ -167,9 +170,9 @@ classDiagram
 3. Run `Gallery.exe` directly for the console interface. `Gallery.VC.db` is created automatically on first run.
 
 ### 2. Optional: Python Dependencies (Mosaic & GUI)
-Install Pillow for the mosaic generator:
+Install the Python dependencies (Pillow) for the mosaic generator:
 ```bash
-pip install pillow
+pip install -r requirements.txt
 ```
 
 Launch the Tkinter desktop GUI (automatically locates `Gallery.exe` in standard Visual Studio output directories):

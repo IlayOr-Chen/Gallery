@@ -1,0 +1,31 @@
+name: Build & Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Gallery (Release | Win32)
+        run: msbuild Gallery/Gallery.vcxproj /p:Configuration=Release /p:Platform=Win32 /m
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate Python scripts
+        run: |
+          pip install -r requirements.txt
+          python -m py_compile Gallery/mosaic.py Gallery/gallery_gui.py
