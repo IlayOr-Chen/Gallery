@@ -21,6 +21,129 @@ The application follows a layered architecture separating CLI/command handling, 
   - `Gallery/mosaic.py`: Standalone Pillow-based photo-mosaic generator invoked from C++ via WinAPI `CreateProcessA`.
   - `Gallery/gallery_gui.py`: External Tkinter desktop interface that spawns `Gallery.exe` as a subprocess and communicates over `stdin`/`stdout` pipes using a background reader thread.
 
+### Class Diagram
+
+```mermaid
+classDiagram
+    direction TB
+
+    class GalleryGUI {
+        <<Python / Tkinter>>
+        -process : Popen
+        -reader_thread : Thread
+        +_start_backend()
+        +_send_lines(lines)
+        +on_close()
+    }
+
+    class AlbumManager {
+        -m_dataAccess : IDataAccess
+        -m_openAlbum : Album
+        -m_currentAlbumName : string
+        -m_nextUserId : int
+        -m_nextPictureId : int
+        +executeCommand(cmd : CommandType)
+        +printHelp()
+        -showPicture()
+        -changePicturePermission()
+        -copyPicture()
+        -createMosaic()
+    }
+
+    class IDataAccess {
+        <<interface>>
+        +open() bool
+        +close()
+        +clear()
+        +createAlbum(album)
+        +deleteAlbum(name, userId)
+        +openAlbum(name) Album
+        +addPictureToAlbumByName(album, pic)
+        +tagUserInPicture(album, pic, userId)
+        +createUser(user)
+        +deleteUser(user)
+        +getTopTaggedUser() User
+        +getTopTaggedPicture() Picture
+    }
+
+    class DatabaseAccess {
+        -_db : sqlite3
+        +open() bool
+        +close()
+        -sqliteExec(sql : string) bool
+    }
+
+    class MemoryAccess {
+        -m_albums : list~Album~
+        -m_users : list~User~
+        +open() bool
+        +clear()
+        -cleanUserData(user : User)
+    }
+
+    class User {
+        -m_id : int
+        -m_name : string
+        +getId() int
+        +getName() string
+    }
+
+    class Album {
+        -m_ownerId : int
+        -m_name : string
+        -m_creationDate : string
+        -m_pictures : list~Picture~
+        +addPicture(pic : Picture)
+        +removePicture(name : string)
+        +tagUserInPicture(userId, picName)
+        +untagUserInPicture(userId, picName)
+    }
+
+    class Picture {
+        -m_pictureId : int
+        -m_name : string
+        -m_pathOnDisk : string
+        -m_creationDate : string
+        -m_usersTags : set~int~
+        +tagUser(userId : int)
+        +untagUser(userId : int)
+        +getTagsCount() int
+    }
+
+    class MyException {
+        <<exception>>
+        #m_message : string
+        +what()
+    }
+
+    class ItemNotFoundException {
+        #m_id : int
+        #m_name : string
+        +what()
+    }
+
+    class AlbumNotOpenException {
+    }
+
+    GalleryGUI ..> AlbumManager : stdin/stdout pipes
+    AlbumManager --> IDataAccess : depends on
+    AlbumManager o-- Album : active album
+    AlbumManager ..> MyException : throws
+
+    IDataAccess <|.. DatabaseAccess : SQLite3
+    IDataAccess <|.. MemoryAccess : in-memory
+    IDataAccess ..> Album : persists
+    IDataAccess ..> User : persists
+    IDataAccess ..> Picture : persists
+
+    Album *-- Picture : contains
+    Album ..> User : owned by
+    Picture ..> User : tagged users
+
+    MyException <|-- ItemNotFoundException
+    MyException <|-- AlbumNotOpenException
+```
+
 ## Key Features / Challenges Solved
 
 - **Persistent Relational Storage (SQLite3)**: Full CRUD operations, user statistics, and tag queries persisted across sessions, with cascading cleanup of albums, pictures, and tags on user or album deletion.
