@@ -267,6 +267,7 @@ void AlbumManager::showPicture()
 		throw MyException("Error: Can't open <" + picName + "> since it doesnt exist on disk.\n");
 	}
 
+	// Read the file's last-write timestamp before launching the external editor
 	WIN32_FILE_ATTRIBUTE_DATA beforeInfo;
 	if (!GetFileAttributesExA(pic.getPath().c_str(), GetFileExInfoStandard, &beforeInfo))
 	{
@@ -275,20 +276,24 @@ void AlbumManager::showPicture()
 
 	std::string viewerPath = selectExternalViewer();
 	std::string command = "\"" + viewerPath + "\" \"" + pic.getPath() + "\"";
+	// CreateProcessA requires a mutable char buffer for the command line
 	std::vector<char> cmdLine(command.begin(), command.end());
 	cmdLine.push_back('\0');
 
+	// Initialize WinAPI process startup structures to zero before calling CreateProcessA
 	STARTUPINFOA si;
 	PROCESS_INFORMATION pi;
 	ZeroMemory(&si, sizeof(si));
 	si.cb = sizeof(si);
 	ZeroMemory(&pi, sizeof(pi));
 
+	// Register custom CTRL+C handler so CTRL+C closes only the external viewer, not Gallery
 	if (!SetConsoleCtrlHandler(consoleCtrlHandler, TRUE))
 	{
 		throw MyException("Error: Failed to register CTRL+C handler.\n");
 	}
 
+	// Launch the external viewer as a new child process
 	if (!CreateProcessA(
 		nullptr,
 		cmdLine.data(),
@@ -305,16 +310,20 @@ void AlbumManager::showPicture()
 		throw MyException("Error: Failed to launch external program (WinAPI error " + std::to_string(GetLastError()) + ").\n");
 	}
 
+	// Store process handle globally so consoleCtrlHandler can terminate it on CTRL+C
 	g_externalProcess = pi.hProcess;
 	std::cout << "Picture opened. Press CTRL+C to close the external program..." << std::endl;
 
+	// Block until the external viewer exits or is terminated by CTRL+C
 	WaitForSingleObject(pi.hProcess, INFINITE);
 
+	// Restore default CTRL+C behavior and release OS process/thread handles
 	g_externalProcess = nullptr;
 	SetConsoleCtrlHandler(consoleCtrlHandler, FALSE);
 	CloseHandle(pi.hProcess);
 	CloseHandle(pi.hThread);
 
+	// Compare last-write timestamps to detect whether the user modified the picture
 	WIN32_FILE_ATTRIBUTE_DATA afterInfo;
 	if (!GetFileAttributesExA(pic.getPath().c_str(), GetFileExInfoStandard, &afterInfo))
 	{
@@ -348,22 +357,27 @@ void AlbumManager::changePicturePermission()
 		throw MyException("Error: Can't change permission of <" + picName + "> since it doesnt exist on disk.\n");
 	}
 
+	// Retrieve the current Windows file attribute bitmask
 	DWORD attrs = GetFileAttributesA(pic.getPath().c_str());
 	if (attrs == INVALID_FILE_ATTRIBUTES)
 	{
 		throw MyException("Error: Failed to get file attributes (WinAPI error " + std::to_string(GetLastError()) + ").\n");
 	}
 
+	// Check the Read-Only bit with bitwise AND, then toggle it without affecting other attribute bits
 	bool isReadOnly = (attrs & FILE_ATTRIBUTE_READONLY) != 0;
 	if (isReadOnly)
 	{
+		// Clear only the Read-Only bit (bitwise AND with inverted mask)
 		attrs = attrs & ~FILE_ATTRIBUTE_READONLY;
 	}
 	else
 	{
+		// Set the Read-Only bit (bitwise OR)
 		attrs = attrs | FILE_ATTRIBUTE_READONLY;
 	}
 
+	// Apply the updated attribute bitmask back to the file
 	if (!SetFileAttributesA(pic.getPath().c_str(), attrs))
 	{
 		throw MyException("Error: Failed to update file attributes (WinAPI error " + std::to_string(GetLastError()) + ").\n");
