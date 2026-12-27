@@ -7,6 +7,18 @@
 
 Gallery is a Windows desktop application written in C++ for managing users, photo albums, pictures, and user tags with persistent SQLite storage. It uses the Windows API for external image viewer process management, file attribute manipulation, and safe file operations, and integrates Python modules for photo-mosaic generation and an optional Tkinter desktop GUI.
 
+## Screenshots & Demo
+
+### Tkinter Desktop GUI (`Gallery/gallery_gui.py`)
+
+![Gallery Manager GUI](docs/screenshots/gallery-gui.jpg)
+
+### Photo-Mosaic Generator (`Gallery/mosaic.py`)
+
+| Original Image | Generated Photo-Mosaic |
+| :---: | :---: |
+| ![Original Image](docs/screenshots/mosaic-original.jpg) | ![Generated Mosaic](docs/screenshots/mosaic-result.jpg) |
+
 ## Technical Architecture
 
 The application follows a layered architecture separating CLI/command handling, domain entities, and persistence behind an abstract interface:
