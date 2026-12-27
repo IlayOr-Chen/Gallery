@@ -1,93 +1,57 @@
 # Gallery
 
+## Overview
 
+Gallery is a Windows desktop application written in C++ for managing users, photo albums, pictures, and user tags with persistent SQLite storage. It uses the Windows API for external image viewer process management, file attribute manipulation, and safe file operations, and integrates Python modules for photo-mosaic generation and an optional Tkinter desktop GUI.
 
-## Getting started
+## Technical Architecture
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+The application follows a layered architecture separating CLI/command handling, domain entities, and persistence behind an abstract interface:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- **Entry Point (`Gallery/Gallery.cpp`)**: Initializes the data access layer (`DatabaseAccess`), prints runtime metadata, and dispatches numeric user commands to `AlbumManager`.
+- **Application / Command Layer (`Gallery/AlbumManager.*`, `Gallery/Constants.h`)**: Maps command IDs to handler methods, manages the currently open album state, handles WinAPI process/file operations, and invokes external Python tooling.
+- **Data Access Layer (`Gallery/IDataAccess.h`, `Gallery/DatabaseAccess.*`, `Gallery/MemoryAccess.*`)**: `IDataAccess` defines the persistence contract. `DatabaseAccess` implements it on top of embedded SQLite3 (`Gallery.VC.db`), while `MemoryAccess` provides an in-memory implementation.
+- **Domain Entities (`Gallery/User.*`, `Gallery/Album.*`, `Gallery/Picture.*`)**: Represent database records and relationships.
+- **Database Schema (`Gallery.VC.db`)**:
+  - `USERS (ID, NAME)`
+  - `ALBUMS (ID, NAME, CREATION_DATE, USER_ID)`
+  - `PICTURES (ID, NAME, LOCATION, CREATION_DATE, ALBUM_ID)`
+  - `TAGS (ID, PICTURE_ID, USER_ID)`
+- **Python Extensions**:
+  - `Gallery/mosaic.py`: Standalone Pillow-based photo-mosaic generator invoked from C++ via WinAPI `CreateProcessA`.
+  - `Gallery/gallery_gui.py`: External Tkinter desktop interface that spawns `Gallery.exe` as a subprocess and communicates over `stdin`/`stdout` pipes using a background reader thread.
 
-## Add your files
+## Key Features / Challenges Solved
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+- **Persistent Relational Storage (SQLite3)**: Full CRUD operations, user statistics, and tag queries persisted across sessions, with cascading cleanup of albums, pictures, and tags on user or album deletion.
+- **Safe External Viewer Launch & Signal Isolation (WinAPI)**: Launches Microsoft Paint or IrfanView via `CreateProcessA` and waits with `WaitForSingleObject`. A custom `SetConsoleCtrlHandler` intercepts `CTRL+C` while an external viewer is active to terminate only the viewer process (`TerminateProcess`) without killing the Gallery application.
+- **External Modification Detection**: Compares `WIN32_FILE_ATTRIBUTE_DATA.ftLastWriteTime` before and after the viewer closes (`GetFileAttributesExA`, `CompareFileTime`) to notify the user if the image was edited.
+- **File Permission & Copy Management**: Toggles the Windows `FILE_ATTRIBUTE_READONLY` flag using `GetFileAttributesA` / `SetFileAttributesA` with bitwise masking (`|` and `& ~`). Copies pictures on disk via `CopyFileA` (`CopyOf_<name>`) and commits to SQLite only after the OS copy succeeds.
+- **C++ / Python Interoperability**: Runs `mosaic.py` from C++ via `CreateProcessA` and verifies its exit status (`GetExitCodeProcess`) before registering the generated mosaic image in the album. Includes a non-blocking Tkinter GUI wrapper (`gallery_gui.py`) over `stdin`/`stdout` pipes.
 
+## Tech Stack
+
+- **Core Backend**: C++ (MSVC / Visual Studio)
+- **Database**: Embedded SQLite3 (`sqlite3.c` / `sqlite3.h`)
+- **OS Integration**: WinAPI (`CreateProcessA`, `WaitForSingleObject`, `SetConsoleCtrlHandler`, `TerminateProcess`, `GetFileAttributesExA`, `GetFileAttributesA`, `SetFileAttributesA`, `CopyFileA`)
+- **Scripting & GUI**: Python 3, Tkinter, Pillow (`PIL`)
+
+## How to Run
+
+### 1. Build the C++ Application
+1. Open `Gallery/Gallery.sln` in Visual Studio (Windows).
+2. Select a configuration (`Debug` or `Release`, `x64` or `x86`) and build the solution (`Ctrl+Shift+B`).
+3. Run `Gallery.exe` directly for the console interface. `Gallery.VC.db` is created automatically on first run.
+
+### 2. Optional: Python Dependencies (Mosaic & GUI)
+Install Pillow for the mosaic generator:
+```bash
+pip install pillow
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/ilay_or-chen_advanced_programming/gallery.git
-git branch -M main
-git push -uf origin main
+
+Launch the Tkinter desktop GUI (automatically locates `Gallery.exe` in standard Visual Studio output directories):
+```bash
+python Gallery/gallery_gui.py
 ```
 
-## Integrate with your tools
-
-- [ ] [Set up project integrations](https://gitlab.com/ilay_or-chen_advanced_programming/gallery/-/settings/integrations)
-
-## Collaborate with your team
-
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+*Note: Opening pictures with IrfanView expects it at `C:\Program Files\IrfanView\i_view64.exe` or `C:\Program Files (x86)\IrfanView\i_view32.exe`. Microsoft Paint (`mspaint.exe`) works out of the box on Windows.*
